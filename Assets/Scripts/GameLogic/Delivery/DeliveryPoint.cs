@@ -7,6 +7,16 @@ public class DeliveryPoint : InteractableBase
     [SerializeField, Tooltip("下车后的落脚点")]
     private Transform m_ExitPoint;
     
+    protected override bool AllowsAboard => true;
+
+    protected override bool IsWithinServerRange(Player player)
+    {
+        var session = GameRoot.Instance?.GameFlow?.InGameSystem?.Session;
+        if (session != null && session.GetStatus(player.OwnerClientId) == PlayerMatchStatus.Aboard)
+            return true;
+        return base.IsWithinServerRange(player);
+    }
+
     public override string GetPrompt() => "离开";
     private void OnEnable()
     {

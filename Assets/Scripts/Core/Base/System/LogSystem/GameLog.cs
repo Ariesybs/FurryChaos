@@ -11,7 +11,7 @@ public static class Log
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
-        var log = GameRoot.Instance.GetSystem<LogSystem>();
+        var log = GameRoot.Instance?.GetSystem<LogSystem>();
         log?.Debug(msg, filePath, lineNumber, memberName);
     }
     
@@ -22,14 +22,14 @@ public static class Log
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
-        var log = GameRoot.Instance.GetSystem<LogSystem>();
+        var log = GameRoot.Instance?.GetSystem<LogSystem>();
         log?.Info(msg, filePath, lineNumber, memberName);
     }
     
     [HideInCallstack]
     public static void Info(string tag, string msg)
     {
-        var log = GameRoot.Instance.GetSystem<LogSystem>();
+        var log = GameRoot.Instance?.GetSystem<LogSystem>();
         log?.Info($"[{tag}] {msg}");
     }
     
@@ -40,7 +40,7 @@ public static class Log
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
-        var log = GameRoot.Instance.GetSystem<LogSystem>();
+        var log = GameRoot.Instance?.GetSystem<LogSystem>();
         log?.Warning(msg, filePath, lineNumber, memberName);
     }
     
@@ -51,14 +51,14 @@ public static class Log
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
-        var log = GameRoot.Instance.GetSystem<LogSystem>();
+        var log = GameRoot.Instance?.GetSystem<LogSystem>();
         log?.Error(msg, filePath, lineNumber, memberName);
     }
     
     [HideInCallstack]
     public static void Error(string tag, string msg)
     {
-        var log = GameRoot.Instance.GetSystem<LogSystem>();
+        var log = GameRoot.Instance?.GetSystem<LogSystem>();
         log?.Error($"[{tag}] {msg}");
     }
     
@@ -70,7 +70,7 @@ public static class Log
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
-        var log = GameRoot.Instance.GetSystem<LogSystem>();
+        var log = GameRoot.Instance?.GetSystem<LogSystem>();
         log?.Error(msg, exception, filePath, lineNumber, memberName);
     }
     
@@ -82,7 +82,7 @@ public static class Log
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
-        var log = GameRoot.Instance.GetSystem<LogSystem>();
+        var log = GameRoot.Instance?.GetSystem<LogSystem>();
         log?.Fatal(msg, exception, filePath, lineNumber, memberName);
     }
 }

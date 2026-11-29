@@ -179778,7 +179778,6 @@ MonoBehaviour:
   jumpScanner: {fileID: 1912084754}
   catCam: {fileID: 330585545}
   motor: {fileID: 1912084751}
-  enableLocalPredict: 0
 --- !u!114 &1912084751
 MonoBehaviour:
   m_ObjectHideFlags: 0

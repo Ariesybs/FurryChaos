@@ -59,6 +59,7 @@ public struct PlayerResultData : INetworkSerializable, IEquatable<PlayerResultDa
 /// <summary>本地保存的结算副本，结算界面读取它，不依赖网络对象的生命周期。</summary>
 public sealed class MatchResult
 {
+    public string MatchId;
     public MatchEndReason Reason;
     public int CargoValue;
     public int ContractReward;

@@ -5,7 +5,7 @@ using KinematicCharacterController;
 using Unity.Netcode;
 using UnityEngine;
 
-public sealed class CatCharacter : Player , ICharacterController
+public sealed class CatCharacter : Player , ICharacterController,IPerceivable
 {
     public enum CatAnimationState : byte
     {
@@ -38,11 +38,7 @@ public sealed class CatCharacter : Player , ICharacterController
     public KinematicCharacterMotor motor;
     public CatAnimationState CurrentAnimationState { get; set; }
     
-    [Header("Debug")]
-    public bool enableLocalPredict;
-
-    public bool localMove = true;
-
+    private GameObject m_FollowCameraInstance;
     private CatNetworkEntity m_Entity;
     private uint m_InputSequence;
     
@@ -54,6 +50,7 @@ public sealed class CatCharacter : Player , ICharacterController
     {
         base.Awake();
         motor.CharacterController = this;
+        motor.enabled = false;
         catFsm = new CatFSM(this);
         catFsm.SwitchState(CatFSM.State.None,CatFSM.State.Locomotion);
         input = new CatInput();
@@ -62,86 +59,37 @@ public sealed class CatCharacter : Player , ICharacterController
         LandingScanner = GetComponent<LandingSurfaceScanner>();
     }
 
-    private void Start()
-    {
-        if (m_Entity == null || m_Entity.CanReadLocalInput)
-        {
-            input.LockCursor(true);
-        }
-
-        if (localMove)
-        {
-            SpawnCamera();
-            input.LockCursor(true);
-        }
-    }
-    
-
     private void Update()
     {
-        if (!IsOwner && !localMove)
-        {
-            return;
-        }
-
-        // if (Input.GetKeyDown(KeyCode.Escape))
-        // {
-        //     input.LockCursor(false);
-        // }
-        
-        // if (!input.IsCursorLocked() && Input.GetMouseButtonDown(0))
-        // {
-        //     input.LockCursor(true);
-        // }
-        catFsm?.OnUpdate();
-
-        if (m_Entity != null && !m_Entity.CanReadLocalInput)
-        {
-            return;
-        }
-
-        var cmd = input.ReadCmd();
-        if (catCam != null)
-        {
-            cmd.CameraYaw = catCam.transform.eulerAngles.y;
-        }
+        if (!IsSpawned) return;
+        if (IsServer && !IsRestrained) catFsm?.OnUpdate();
+        if (m_Entity == null || !m_Entity.CanReadLocalInput) return;
+        var cmd = IsRestrained ? InputCmd.Empty : input.ReadCmd();
+        if (catCam != null) cmd.CameraYaw = catCam.transform.eulerAngles.y;
         cmd.Sequence = ++m_InputSequence;
-        
-        if (localMove)
-        {
-            ApplyInput(cmd);
-            return;
-        }
-        
-        if (m_Entity != null)
-        {
-            cmd.ClientTick = m_Entity.CurrentNetworkTick;
-            m_Entity.SubmitLocalInput(cmd);
-        }
+        cmd.ClientTick = m_Entity.CurrentNetworkTick;
+        m_Entity.SubmitLocalInput(cmd);
     }
 
     public void ApplyNetworkInput(InputCmd command)
     {
-        catFsm?.OnInput(command);
-    }
-
-    private void ApplyInput(InputCmd command)
-    {
-        if (!localMove)
-        {
-            return;
-        }
-
-        ApplyNetworkInput(command);
+        if (!IsSpawned || !IsServer) return;
+        catFsm?.OnInput(IsRestrained ? InputCmd.Empty : command);
     }
 
     public void UpdateRotation(ref Quaternion currentRotation, float deltaTime)
     {
+        if (!IsSpawned || !IsServer || IsRestrained) return;
         catFsm.GetCurrentFsm()?.UpdateRotation(ref currentRotation, deltaTime);
     }
 
     public void UpdateVelocity(ref Vector3 currentVelocity, float deltaTime)
     {
+        if (!IsSpawned || !IsServer || IsRestrained)
+        {
+            currentVelocity = Vector3.zero;
+            return;
+        }
         catFsm.GetCurrentFsm()?.UpdateVelocity(ref currentVelocity, deltaTime);
     }
 
@@ -196,14 +144,36 @@ public sealed class CatCharacter : Player , ICharacterController
         }
 
         SpawnCamera();
+        input.LockCursor(true);
+    }
+
+    public override void OnNetworkDespawn()
+    {
+        motor.enabled = false;
+        ReleaseCamera();
+        base.OnNetworkDespawn();
+    }
+
+    public override void OnDestroy()
+    {
+        ReleaseCamera();
+        base.OnDestroy();
+    }
+
+    private void ReleaseCamera()
+    {
+        if (m_FollowCameraInstance != null) Destroy(m_FollowCameraInstance);
+        m_FollowCameraInstance = null;
     }
 
     private void SpawnCamera()
     {
-        var followCamObj = Instantiate(followCam);
-        if (followCamObj != null)
+        if (m_FollowCameraInstance != null || followCam == null) return;
+        m_FollowCameraInstance = Instantiate(followCam);
+        catCam = Camera.main;
+        if (m_FollowCameraInstance != null)
         {
-            var c = followCamObj.GetComponent<CinemachineFreeLook>();
+            var c = m_FollowCameraInstance.GetComponent<CinemachineFreeLook>();
             if (c != null)
             {
                 c.Follow = camFollowPoint;
@@ -226,8 +196,39 @@ public sealed class CatCharacter : Player , ICharacterController
         {
             return;
         }
+        catFsm.SwitchState(CatFSM.State.None, CatFSM.State.Locomotion);
         m_IsRestrained.Value = isRestrained;
         ApplyNetworkInput(InputCmd.Empty);
+        DesiredMoveDirection = Vector3.zero;
+        CurrentAnimationState = CatAnimationState.Idle;
+        motor.BaseVelocity = Vector3.zero;
         motor.SetPositionAndRotation(position, rotation, true);
+    }
+
+    public Transform Self
+    {
+        get
+        {
+            return transform;
+        }
+    }
+
+    public Vector3 Position
+    {
+        get
+        {
+            return transform.position;
+        }
+    }
+
+    public bool IsHostileTo(AIFaction faction)
+    {
+        switch (faction)
+        {
+            case AIFaction.Enemy:
+                return true;
+            default:
+                return false;
+        }
     }
 }

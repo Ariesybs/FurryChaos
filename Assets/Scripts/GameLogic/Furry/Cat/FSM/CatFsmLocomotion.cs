@@ -23,8 +23,7 @@ public class CatFsmLocomotion : CatFsmBase
         if (cmd.IsPressed(InputAction.Jump))
         {
             // 扫描器按键瞬间实时扫描：有顺方向的可跳表面则带计划起跳，没有则原地不动
-            if (cat.LandingScanner != null &&
-                cat.LandingScanner.TryGetBestCandidate(m_DesiredMoveDirection, out var jumpPlan))
+            if (cat.LandingScanner != null && cat.LandingScanner.TryGetBestCandidate(m_DesiredMoveDirection, out var jumpPlan))
             {
                 SwitchState(CurState, CatFSM.State.Jump, jumpPlan);
                 return;

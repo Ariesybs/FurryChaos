@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 
 public class GameRoot : MonoBehaviour
@@ -21,9 +20,14 @@ public class GameRoot : MonoBehaviour
     public GamePlaySystem GamePlay; // 核心玩法系统
     public DataSystem GameData;
     public InputSystem GameInput; // 输入系统
+    public SaveSystem GameSave; // 存档系统
     #endregion
     
     private readonly Dictionary<Type, ISystem> m_GameSystems = new();
+    private readonly List<ISystem> m_SystemOrder = new();
+    private readonly List<ISystem> m_StartedSystems = new();
+    private bool m_Initialized;
+    private bool m_Disposed;
 
     private void Awake()
     {
@@ -55,31 +59,43 @@ public class GameRoot : MonoBehaviour
         GameLog = RegisterSystem(new LogSystem());
 #endif
         GameSkd = RegisterSystem(new SdkSystem());
-        GameUI = RegisterSystem(new UISystem());
-        GameNet = RegisterSystem(GameNet);
-        GameFlow = RegisterSystem(new GameFlowSystem());
         GameMsg = RegisterSystem(new MsgSystem());
         GameTimer = RegisterSystem(new TimeSystem());
         GameLoader = RegisterSystem(new LoadSystem());
-        GamePlay = RegisterSystem(new GamePlaySystem());
         GameData = RegisterSystem(new DataSystem());
         GameInput = RegisterSystem(new InputSystem());
+        GameSave = RegisterSystem(new SaveSystem());
+        GameUI = RegisterSystem(new UISystem());
+        GameNet = RegisterSystem(GameNet);
+        GamePlay = RegisterSystem(new GamePlaySystem());
+        GameFlow = RegisterSystem(new GameFlowSystem());
     }
     private void InitializeSystems()
     {
-        foreach (var system in m_GameSystems.Values)
+        if (m_Initialized || m_Disposed) return;
+        try
         {
-            system.OnInit();
+            foreach (var system in m_SystemOrder)
+            {
+                m_StartedSystems.Add(system);
+                system.OnInit();
+            }
+            foreach (var system in m_SystemOrder)
+                system.OnAfterAllSystemInit();
+            m_Initialized = true;
         }
-        foreach (var system in m_GameSystems.Values)
+        catch (Exception exception)
         {
-            system.OnAfterAllSystemInit();
+            Debug.LogException(exception, this);
+            DisposeAllSystems();
+            enabled = false;
         }
     }
 
     private void Update()
     {
-        foreach (var system in m_GameSystems.Values)
+        if (!m_Initialized || m_Disposed) return;
+        foreach (var system in m_SystemOrder)
         {
             system.OnUpdate(Time.deltaTime);
         }
@@ -87,7 +103,8 @@ public class GameRoot : MonoBehaviour
 
     private void FixedUpdate()
     {
-        foreach (var system in m_GameSystems.Values)
+        if (!m_Initialized || m_Disposed) return;
+        foreach (var system in m_SystemOrder)
         {
             system.OnFixedUpdate(Time.fixedDeltaTime);
         }
@@ -95,7 +112,8 @@ public class GameRoot : MonoBehaviour
 
     private void OnApplicationPause(bool pauseStatus)
     {
-        foreach (var system in m_GameSystems.Values)
+        if (!m_Initialized || m_Disposed) return;
+        foreach (var system in m_SystemOrder)
         {
             if (pauseStatus)
             {
@@ -110,22 +128,25 @@ public class GameRoot : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (Instance != this) return;
         DisposeAllSystems();
+        Instance = null;
     }
 
     private void OnApplicationQuit()
     {
+        if (Instance != this) return;
         GameIme.Restore();
         DisposeAllSystems();
     }
 
     private T RegisterSystem<T>(T system)  where T : class, ISystem
     {
-        if (system == null)
-        {
-            return null;
-        }
-        m_GameSystems.TryAdd(typeof(T), system);
+        if (system == null) throw new InvalidOperationException($"系统未配置：{typeof(T).Name}");
+        if (m_GameSystems.ContainsKey(typeof(T)))
+            throw new InvalidOperationException($"重复注册系统：{typeof(T).Name}");
+        m_GameSystems.Add(typeof(T), system);
+        m_SystemOrder.Add(system);
         return system;
     }
 
@@ -137,12 +158,16 @@ public class GameRoot : MonoBehaviour
 
     private void DisposeAllSystems()
     {
-        // 逆序释放
-        var systems = m_GameSystems.Values.ToArray();
-        for (int i = systems.Length -1 ; i >= 0; i--)
+        if (m_Disposed) return;
+        m_Disposed = true;
+        m_Initialized = false;
+        for (var i = m_StartedSystems.Count - 1; i >= 0; i--)
         {
-            var system = systems[i];
-            system.OnDispose();
+            try { m_StartedSystems[i].OnDispose(); }
+            catch (Exception exception) { Debug.LogException(exception, this); }
         }
+        m_StartedSystems.Clear();
+        m_SystemOrder.Clear();
+        m_GameSystems.Clear();
     }
 }

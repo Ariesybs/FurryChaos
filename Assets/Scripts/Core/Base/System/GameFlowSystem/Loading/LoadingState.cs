@@ -1,41 +1,65 @@
-using System.Collections;
-using System.Collections.Generic;
+using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using UnityEngine;
 
 public class LoadingState : GameFlowState
 {
     private UILoadingCtrl m_LoadingUI;
-    private readonly LoadingBus m_LoadingBus;
-    public LoadingState(GameFlowSystem flow) : base(flow)
-    {
-        m_LoadingBus = new LoadingBus();
-    }
-    
+    private CancellationTokenSource m_ExitCts;
+    private NetworkSystem m_Network;
+    public LoadingState(GameFlowSystem flow) : base(flow) { }
+
     public override void OnEnter()
     {
-        // 生成加载界面
+        m_Network = GameRoot.Instance.GameNet;
+        m_Network.OnClientDisconnected += OnClientDisconnected;
+        m_ExitCts = new CancellationTokenSource();
         m_LoadingUI = UIMgr.Open<UILoadingCtrl>();
         m_LoadingUI?.SetProgress(0f);
-        
-        // 启动loading
-        StartLoadingAsync().Forget();
+        RunAsync(m_ExitCts.Token).Forget();
     }
 
-    private async UniTaskVoid StartLoadingAsync()
+    private async UniTask RunAsync(CancellationToken exitToken)
     {
-        var cts = new CancellationTokenSource();
-        // 构建loading任务
-        m_LoadingBus.Add(new SetupInGameSessionTask());
-        m_LoadingBus.Add(new NetworkSceneLoadTask(SceneDefine.GameScene));
-        m_LoadingBus.Add(new SpawnActorTask());
-        
-        // 启动loading流程
-        await m_LoadingBus.Run((p) =>
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(exitToken);
+        timeout.CancelAfterSlim(TimeSpan.FromSeconds(90), DelayType.UnscaledDeltaTime);
+        try
         {
-            m_LoadingUI?.SetProgress(p);
-        },cts.Token);
-        Flow.ChangeState(new InGameState(Flow));
+            var bus = new LoadingBus();
+            bus.Add(new SetupInGameSessionTask());
+            bus.Add(new NetworkSceneLoadTask(SceneDefine.GameScene));
+            bus.Add(new SpawnActorTask());
+            await bus.Run(p =>
+            {
+                if (!exitToken.IsCancellationRequested) m_LoadingUI?.SetProgress(p);
+            }, timeout.Token);
+            exitToken.ThrowIfCancellationRequested();
+            if (ReferenceEquals(Flow.CurrentState, this))
+                Flow.ChangeState(new InGameState(Flow));
+        }
+        catch (OperationCanceledException) when (exitToken.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            Log.Error("加载失败或超时", exception);
+            Fail();
+        }
+    }
+    private void OnClientDisconnected(ulong id)
+    {
+        if (m_Network.IsServer) Fail();
+    }
+    private void Fail()
+    {
+        if (!ReferenceEquals(Flow.CurrentState, this)) return;
+        Flow.ChangeState(new MainMenuState(Flow));
+        m_Network.Stop();
+    }
+    public override void OnExit()
+    {
+        if (m_Network != null) m_Network.OnClientDisconnected -= OnClientDisconnected;
+        m_ExitCts?.Cancel();
+        m_ExitCts?.Dispose();
+        m_ExitCts = null;
+        m_LoadingUI = null;
     }
 }

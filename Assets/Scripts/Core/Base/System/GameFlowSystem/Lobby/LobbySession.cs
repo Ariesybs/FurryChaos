@@ -10,17 +10,11 @@ public class LobbySession : NetworkBehaviour
     private NetworkSystem GameNet;
     private const int MAX_PLAYERS = 4;
     private readonly NetworkList<LobbyPlayerData> m_LobbyPlayers = new();
-    private NetworkObject m_NetObj;
         
     private void Awake()
     {
         GameNet = GameRoot.Instance.GameNet;
-        if (GameNet != null && GameNet.IsServer)
-        {
-            m_NetObj = GetComponent<NetworkObject>();
-            m_NetObj?.Spawn();
-        }
-        DontDestroyOnLoad(this);
+        DontDestroyOnLoad(gameObject);
     }
 
     public override void OnNetworkSpawn()
@@ -206,12 +200,13 @@ public class LobbySession : NetworkBehaviour
     public override void OnNetworkDespawn()
     {
         base.OnNetworkDespawn();
-        if (IsServer)
+        var network = GameNet;
+        if (network != null)
         {
-            GameNet.OnClientConnected -= OnClientConnected;
-            GameNet.OnClientDisconnected -= OnClientDisconnected;
+            network.OnClientConnected -= OnClientConnected;
+            network.OnClientDisconnected -= OnClientDisconnected;
         }
         m_LobbyPlayers.OnListChanged -= OnListChanged;
-        GameRoot.Instance.GameFlow.LobbySystem.UnregisterSession();
+        GameRoot.Instance?.GameFlow?.LobbySystem?.UnregisterSession();
     }
 }

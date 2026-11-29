@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using UnityEngine;
 
 public class ResultSystem : SubSystem
 {
@@ -17,15 +16,8 @@ public class ResultSystem : SubSystem
     public List<PlayerResultData> ServerBuildResults(InGameSession session, out int ransomTotal)
     {
         session.CountStatuses(out var free, out var aboard, out var captured);
-        // 正常发车时不会有自由玩家；防御性地把没上车的都算作被留下
-        var leftBehind = free + captured;
-        var participants = aboard + leftBehind;
-
-        ransomTotal = session.Config.RansomPerPlayer * leftBehind;
-        var pool = session.CargoValue + session.ContractReward;
-        // 没有任何人随车离开时货物带不走，按 0 结算；总池不够付赎金时也按 0，不出现负数
-        var net = aboard > 0 ? Mathf.Max(0, pool - ransomTotal) : 0;
-        var share = participants > 0 ? net / participants : 0;
+        var share = MatchSettlementRules.CalculateShare(session.CargoValue, session.ContractReward,
+            session.Config.RansomPerPlayer, free, aboard, captured, out ransomTotal);
 
         var players = session.Players;
         var results = new List<PlayerResultData>(players.Count);
@@ -44,7 +36,7 @@ public class ResultSystem : SubSystem
         return results;
     }
 
-    /// <summary>各端进入结算状态时调用，把复制来的结算数据拷贝到本地。</summary>
+    /// <summary>各端进入结算状态时调用，把复制来的结算数据拷贝到本地，并给本机玩家入账。</summary>
     public MatchResult CaptureFromSession(InGameSession session)
     {
         if (session == null)
@@ -54,21 +46,29 @@ public class ResultSystem : SubSystem
 
         var result = new MatchResult
         {
+            MatchId = session.MatchId,
             Reason = session.EndReason,
             CargoValue = session.CargoValue,
             ContractReward = session.ContractReward,
             RansomTotal = session.RansomTotal
         };
 
+        var localClientId = GameRoot.Instance.GameNet.CurNetId;
+        var localShare = 0;
         foreach (var player in session.Results)
         {
             result.Players.Add(player);
             result.HasEscaped |= player.Status == PlayerMatchStatus.Aboard;
+            if (player.ClientId == localClientId)
+            {
+                localShare = player.Share;
+            }
         }
 
         LastResult = result;
-        // TODO: 存档系统落地后，在这里把本地玩家的 Share 入账；
-        // 需要给每局分配唯一 Id 并记录已入账的局，保证重复进入结算不会重复发奖。
+
+        // 本机入账：同一 MatchId 只会成功一次，重复进入结算不会重复发奖
+        GameRoot.Instance.GameSave?.TryCreditMatch(result.MatchId, localShare);
         return result;
     }
 }

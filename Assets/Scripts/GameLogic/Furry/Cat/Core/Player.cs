@@ -18,9 +18,7 @@ public class Player : NetworkBehaviour
 
     protected virtual void Awake()
     {
-#if LOCAL_DEBUG
-        PlayerMgr.Instance.RegisterPlayer(0,this);
-#endif
+
     }
 
     public override void OnNetworkSpawn()
@@ -48,11 +46,4 @@ public class Player : NetworkBehaviour
         return null;
     }
 
-    public override void OnDestroy()
-    {
-        base.OnDestroy();
-#if LOCAL_DEBUG
-        PlayerMgr.Instance?.UnregisterPlayer(0);
-#endif
-    }
 }

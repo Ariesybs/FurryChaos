@@ -66,7 +66,8 @@ public class TaskSession : NetworkBehaviour
     {
         m_Tasks.OnListChanged -= OnTasksChanged;
         m_TaskUnitList.OnListChanged -= OnTaskUnitChanged;
-        GameRoot.Instance.GamePlay.TaskSystem.UnregisterSession(this);
+        GameRoot.Instance?.GamePlay?.TaskSystem?.UnregisterSession(this);
+        base.OnNetworkDespawn();
     }
 
     private void OnTasksChanged(NetworkListEvent<TaskNetState> changeEvent) => Changed?.Invoke();

@@ -5,10 +5,12 @@ public class LogicSystem : ISystem
 {
     protected virtual string SystemTag { get; set;}
     protected readonly List<SubSystem> SubSystems = new();
+    private readonly List<SubSystem> m_StartedSubSystems = new();
     public virtual void OnInit()
     {
         foreach (var subSystem in SubSystems)
         {
+            m_StartedSubSystems.Add(subSystem);
             subSystem.OnInit();
         }
     }
@@ -55,9 +57,18 @@ public class LogicSystem : ISystem
 
     public virtual void OnDispose()
     {
-        foreach (var subSystem in SubSystems)
+        for (var i = m_StartedSubSystems.Count - 1; i >= 0; i--)
         {
-            subSystem.OnDispose();
+            try
+            {
+                m_StartedSubSystems[i].OnDispose();
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogException(exception);
+            }
         }
+        m_StartedSubSystems.Clear();
+        SubSystems.Clear();
     }
 }

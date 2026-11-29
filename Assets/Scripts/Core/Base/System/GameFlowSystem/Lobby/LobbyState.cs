@@ -1,63 +1,65 @@
+using System;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using Unity.Netcode;
 using UnityEngine;
 
 public sealed class LobbyState : GameFlowState
 {
-    private readonly AssetLoader m_Loader;
-    private readonly NetworkSystem m_GameNet; 
-    private GameObject m_LobbyStageGo;
-    private GameObject m_LobbySessionGo;
-    private UIPanel m_LobbyUI;
-    private const string STAGE = "LobbyStage";
-    private const string SESSION = "LobbySession";
-    public LobbyState(GameFlowSystem flow) : base(flow)
-    {
-        m_Loader = GameRoot.Instance.GameLoader.AssetLoader;
-        m_GameNet = GameRoot.Instance.GameNet;
-    }
+    private CancellationTokenSource m_ExitCts;
+    private GameObject m_Stage;
+    public LobbyState(GameFlowSystem flow) : base(flow) { }
 
     public override void OnEnter()
     {
-        base.OnEnter();
-        m_GameNet.OnClientStop += OnClientStop;
-        // 生成会话
-        if (GameRoot.Instance.GameNet.IsServer)
-        {
-            LoadLobbySession().Forget();
-        }
-        // 生成组队面板
-        m_LobbyUI = UIMgr.Open<UILobbyCtrl>();
-        // 生成组队场景
-        LoadLobbyStage().Forget();
+        m_ExitCts = new CancellationTokenSource();
+        UIMgr.Open<UILobbyCtrl>();
+        LoadAsync(m_ExitCts.Token).Forget();
     }
-
-    private void OnClientStop(bool isHost)
+    private async UniTask LoadAsync(CancellationToken exitToken)
     {
-        // 与服务器断开连接，返回主菜单
-        if (!isHost)
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(exitToken);
+        timeout.CancelAfterSlim(TimeSpan.FromSeconds(30), DelayType.UnscaledDeltaTime);
+        try
         {
+            var root = GameRoot.Instance;
+            var loader = root.GameLoader.AssetLoader;
+            m_Stage = await loader.InstantiatePrefabAsync("LobbyStage", timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+            if (root.GameNet.IsServer && root.GameFlow.LobbySystem.LobbySession == null)
+            {
+                var sessionGo = await loader.InstantiatePrefabAsync("LobbySession", timeout.Token);
+                var netObj = sessionGo.GetComponent<NetworkObject>();
+                try
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    if (netObj == null) throw new InvalidOperationException("大厅缺少 NetworkObject");
+                    netObj.Spawn();
+                }
+                catch
+                {
+                    if (netObj != null && netObj.IsSpawned) netObj.Despawn(true);
+                    else UnityEngine.Object.Destroy(sessionGo);
+                    throw;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (exitToken.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            if (!ReferenceEquals(Flow.CurrentState, this)) return;
+            Log.Error("大厅加载失败", exception);
+            var network = GameRoot.Instance.GameNet;
             Flow.ChangeState(new MainMenuState(Flow));
+            network.Stop();
         }
     }
-
-    private async UniTaskVoid LoadLobbyStage()
-    {
-        var prefab = await m_Loader.LoadPrefab(STAGE);
-        m_LobbyStageGo = Object.Instantiate(prefab);
-    }
-
-    private async UniTaskVoid LoadLobbySession()
-    {
-        var prefab = await m_Loader.LoadPrefab(SESSION);
-        m_LobbySessionGo = Object.Instantiate(prefab);
-    }
-
     public override void OnExit()
     {
-        base.OnExit();
-        m_Loader.ReleasePrefab(STAGE,m_LobbyStageGo);
-        // Object.Destroy(m_LobbySessionGo);
-        UIMgr.Close(m_LobbyUI);
+        m_ExitCts?.Cancel();
+        m_ExitCts?.Dispose();
+        m_ExitCts = null;
+        if (m_Stage != null) UnityEngine.Object.Destroy(m_Stage);
+        m_Stage = null;
     }
 }

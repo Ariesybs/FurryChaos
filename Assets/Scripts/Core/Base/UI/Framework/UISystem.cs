@@ -41,9 +41,7 @@ public class UISystem : LogicSystem
     public override void OnAfterAllSystemInit()
     {
         base.OnAfterAllSystemInit();
-#if !UNITY_SERVER
-        m_Root?.OpenDefaultPanel();
-#endif
+
     }
 
     public T Open<T>(object args = null) where T : UIPanel

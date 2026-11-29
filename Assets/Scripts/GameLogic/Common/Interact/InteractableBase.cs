@@ -11,6 +11,18 @@ public class InteractableBase : NetworkBehaviour , IInteractable
     public InteractType InteractType => m_InteractType;   // 属性只读暴露，供外部访问
     public string Prompt => m_Prompt;
     
+    [SerializeField, Min(0.1f)] private float m_ServerInteractDistance = 2f;
+    protected virtual bool AllowsAboard => false;
+
+    protected virtual bool IsWithinServerRange(Player player)
+    {
+        var point = GetPos();
+        var interactionCollider = GetComponent<Collider>();
+        if (interactionCollider != null && interactionCollider.enabled)
+            point = interactionCollider.ClosestPoint(player.transform.position);
+        return GameplayAuthority.IsWithinRange(player.transform.position, point, m_ServerInteractDistance);
+    }
+
     // 高光组件
     [SerializeField]
     private Outline m_Outline;
@@ -30,9 +42,7 @@ public class InteractableBase : NetworkBehaviour , IInteractable
 
     public virtual bool CanInteract(ulong netEntityId)
     {
-#if LOCAL_DEBUG
-        return true;
-#endif
+
         return true;
     }
 
@@ -69,16 +79,12 @@ public class InteractableBase : NetworkBehaviour , IInteractable
     [ServerRpc(RequireOwnership = false)]
     protected void PressInteractServerRpc(ServerRpcParams rpcParams = default)
     {
+        if (!IsServer || !IsSpawned) return;
         var clientId = rpcParams.Receive.SenderClientId;
-        var player = PlayerMgr.Instance.GetPlayer(clientId);
-        if (player == null)
-        {
-            return;
-        }
-        if (!CanInteract(clientId))
-        {
-            return;
-        }
+        var session = GameRoot.Instance?.GameFlow?.InGameSystem?.Session;
+        if (session == null || !GameplayAuthority.CanInteract(session.Phase, session.GetStatus(clientId), AllowsAboard)) return;
+        var player = PlayerMgr.Instance != null ? PlayerMgr.Instance.GetPlayer(clientId) : null;
+        if (player == null || !player.IsSpawned || !IsWithinServerRange(player) || !CanInteract(clientId)) return;
         ServerOnPressInteract(clientId);
     }
     /// <summary>服务端校验通过后的实际交互逻辑，由子类实现。</summary>

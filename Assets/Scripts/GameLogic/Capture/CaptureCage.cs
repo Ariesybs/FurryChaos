@@ -16,7 +16,8 @@ public class CaptureCage : InteractableBase
 
     public override void OnNetworkDespawn()
     {
-        GameRoot.Instance.GamePlay.CaptureSystem.UnregisterCage(this);
+        GameRoot.Instance?.GamePlay?.CaptureSystem?.UnregisterCage(this);
+        base.OnNetworkDespawn();
     }
 
     /// <summary>被关押的玩家自己不能开笼。客户端用于提示，服务端用于校验。</summary>

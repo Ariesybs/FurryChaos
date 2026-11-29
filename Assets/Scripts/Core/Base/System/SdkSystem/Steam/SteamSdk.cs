@@ -1,6 +1,9 @@
 using Steamworks;
 public class SteamSdk : SubSystem
 {
+    /// <summary>Steam 是否已初始化，供云存档等外部系统查询。</summary>
+    public bool IsReady => IsInitialized;
+
     public SteamSdk(ISystem mainSystem) : base(mainSystem)
     {
     }

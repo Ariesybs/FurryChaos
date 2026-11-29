@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Unity.Netcode;
+using UnityEngine;
 
 public class BagComponent : NetworkBehaviour
 {
@@ -9,6 +10,7 @@ public class BagComponent : NetworkBehaviour
         writePerm: NetworkVariableWritePermission.Server // 服务器写入
     );
 
+    [SerializeField, Min(0.1f)] private float m_ServerPickupDistance = 2f;
     public int MaxWeight = 3000; // 3KG
     public int SlotMaxCount = 64;
     
@@ -68,13 +70,15 @@ public class BagComponent : NetworkBehaviour
     [ServerRpc]
     private void RequestAddItemServerRpc(NetworkBehaviourReference itemRef)
     {
-        if (!IsServer)
+        if (!IsServer || !IsSpawned) return;
+        var session = GameRoot.Instance?.GameFlow?.InGameSystem?.Session;
+        if (session == null || !GameplayAuthority.CanInteract(session.Phase, session.GetStatus(OwnerClientId))) return;
+        if (itemRef.TryGet(out Item item) && item != null && item.IsSpawned && item.data != null && CheckEnablePick(item))
         {
-            return;
-        }
-
-        if (itemRef.TryGet(out Item item) && CheckEnablePick(item))
-        {
+            var point = item.transform.position;
+            var itemCollider = item.GetComponent<Collider>();
+            if (itemCollider != null && itemCollider.enabled) point = itemCollider.ClosestPoint(transform.position);
+            if (!GameplayAuthority.IsWithinRange(transform.position, point, m_ServerPickupDistance)) return;
             var itemId = item.data.Id;
             if (OwnedItem(itemId))
             {
@@ -83,13 +87,11 @@ public class BagComponent : NetworkBehaviour
             else
             {
                 var slot = GetFirstEmptySlot(out var idx);
-                if (idx != -1)
-                {
-                    slot.Count = 1;
-                    slot.ItemId = itemId;
-                    slot.SetState(SlotData.State.Used);
-                    ModifySlot(idx,slot);
-                }
+                if (idx == -1) return;
+                slot.Count = 1;
+                slot.ItemId = itemId;
+                slot.SetState(SlotData.State.Used);
+                ModifySlot(idx, slot);
             }
             
             item.Dispose();

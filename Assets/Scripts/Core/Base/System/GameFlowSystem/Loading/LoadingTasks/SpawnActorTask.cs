@@ -9,22 +9,39 @@ public class SpawnActorTask : ILoadingTask
     public string Name => "SpawnActorTask";
     public async UniTask Run(IProgress<float> progress, CancellationToken ct)
     {
-        var session = GameRoot.Instance.GameFlow.InGameSystem.Session;
-        if (NetworkManager.Singleton.IsServer)
+        ct.ThrowIfCancellationRequested();
+        var root = GameRoot.Instance;
+        var session = root.GameFlow.InGameSystem.Session;
+        if (session == null) throw new InvalidOperationException("游戏会话不存在");
+        if (root.GameNet.IsServer)
         {
             var points = UnityEngine.Object.FindAnyObjectByType<ActorSpawnMgr>()?.GetPlayerSpawnPositions();
             var players = session.Players;
-            for (int i = 0; i < players.Count; i++)
+            if (players.Count == 0 || points == null || points.Count < players.Count)
+                throw new InvalidOperationException("玩家列表为空或出生点不足");
+            for (var i = 0; i < players.Count; i++)
             {
-                var prefab = await GameRoot.Instance.GameLoader.AssetLoader.LoadPrefab("Cat");
-                var go = UnityEngine.Object.Instantiate(prefab, points[i].position, points[i].rotation);
-                go.GetComponent<NetworkObject>().SpawnAsPlayerObject(players[i].ClientId);
+                ct.ThrowIfCancellationRequested();
+                if (points[i] == null) throw new InvalidOperationException($"出生点 {i} 未配置");
+                var go = await root.GameLoader.AssetLoader.InstantiatePrefabAsync("Cat", points[i].position, points[i].rotation, ct);
+                var netObj = go.GetComponent<NetworkObject>();
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (netObj == null) throw new InvalidOperationException("Cat 缺少 NetworkObject");
+                    netObj.SpawnAsPlayerObject(players[i].ClientId);
+                }
+                catch
+                {
+                    if (netObj != null && netObj.IsSpawned) netObj.Despawn(true);
+                    else UnityEngine.Object.Destroy(go);
+                    throw;
+                }
                 progress?.Report((i + 1f) / players.Count);
             }
             session.ServerMarkSpawned();
         }
-        await UniTask.WaitUntil(() => session.PlayersSpawned.Value, cancellationToken: ct);
+        await UniTask.WaitUntil(() => session != null && session.PlayersSpawned.Value, cancellationToken: ct);
         progress?.Report(1f);
-        Log.Info(Name,"玩家生成完毕");
     }
 }

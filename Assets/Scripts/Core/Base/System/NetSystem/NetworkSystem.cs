@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Netcode.Transports;
-using Steamworks;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
@@ -11,188 +10,178 @@ using UnityEngine.SceneManagement;
 public class NetworkSystem : LogicSystem
 {
     public bool m_StartHostOnAwake = true;
-    [Serializable]
-    public enum TransportMode
-    {
-        Unity,
-        Steam
-    }
+    public enum TransportMode { Unity, Steam }
     protected override string SystemTag => "NetSystem";
-    public ulong CurNetId => NetworkManager.Singleton.LocalClientId;
-    public bool IsServer => NetworkManager.Singleton.IsServer;
-    public bool IsNetworkRunning  => m_NetMgr != null && m_NetMgr.IsListening; // 服务是否正在运行
-    [SerializeField]
-    private TransportMode m_TransportMode;
-
+    public ulong CurNetId => m_NetMgr != null ? m_NetMgr.LocalClientId : 0;
+    public bool IsServer => m_NetMgr != null && m_NetMgr.IsServer;
+    public bool IsNetworkRunning => m_NetMgr != null && m_NetMgr.IsListening;
+    public bool IsStopping => m_NetMgr != null && m_NetMgr.ShutdownInProgress;
+    [SerializeField] private TransportMode m_TransportMode;
     public TransportMode CurTransportMode => m_TransportMode;
-    [SerializeField]
-    private SteamNetworkingSocketsTransport m_SteamTransport;
-    [SerializeField]
-    private UnityTransport m_UnityTransport;
-    private NetworkManager m_NetMgr => NetworkManager.Singleton;
+    [SerializeField] private SteamNetworkingSocketsTransport m_SteamTransport;
+    [SerializeField] private UnityTransport m_UnityTransport;
+    private NetworkManager m_NetMgr;
+    private NetworkSceneManager m_BoundSceneManager;
+    private readonly HashSet<string> m_CompletedScenes = new();
+    private bool m_Disposed;
+
     public event Action<string, float> SceneLoadProgress;
     public event Action<string> SceneLoadStarted;
-    public event Action<string,IReadOnlyList<ulong>> LoadCompleted;
+    public event Action<string, IReadOnlyList<ulong>> LoadCompleted;
+    public event Action<string, string> SceneLoadFailed;
     public event Action<ulong> OnClientConnected;
     public event Action<ulong> OnClientDisconnected;
     public event Action OnServerStart;
     public event Action<bool> OnClientStop;
     public event Action OnClientStart;
-    private List<ulong> ConnectionIds = new();
 
     public override void OnInit()
     {
         base.OnInit();
+        m_NetMgr = NetworkManager.Singleton;
+        if (m_NetMgr == null)
+            throw new InvalidOperationException("场景中缺少 NetworkManager");
         switch (m_TransportMode)
         {
             case TransportMode.Unity:
-            {
-                InitUnityTransport();
+                if (m_UnityTransport == null)
+                    m_UnityTransport = m_NetMgr.NetworkConfig.NetworkTransport as UnityTransport ?? m_NetMgr.GetComponent<UnityTransport>();
+                if (m_UnityTransport == null)
+                {
+                    var go = new GameObject("UnityTransport", typeof(UnityTransport));
+                    go.transform.SetParent(m_NetMgr.transform, false);
+                    m_UnityTransport = go.GetComponent<UnityTransport>();
+                }
+                m_NetMgr.NetworkConfig.NetworkTransport = m_UnityTransport;
                 break;
-            }
             case TransportMode.Steam:
-            {
-                InitSteamTransport();
+                if (m_SteamTransport == null)
+                    m_SteamTransport = m_NetMgr.NetworkConfig.NetworkTransport as SteamNetworkingSocketsTransport ?? m_NetMgr.GetComponent<SteamNetworkingSocketsTransport>();
+                if (m_SteamTransport == null)
+                {
+                    var go = new GameObject("SteamTransport", typeof(SteamNetworkingSocketsTransport));
+                    go.transform.SetParent(m_NetMgr.transform, false);
+                    m_SteamTransport = go.GetComponent<SteamNetworkingSocketsTransport>();
+                }
+                m_NetMgr.NetworkConfig.NetworkTransport = m_SteamTransport;
                 break;
-            }
+            default:
+                throw new InvalidOperationException("不支持的传输模式");
         }
-        
-        m_NetMgr.OnServerStarted += () => OnServerStart?.Invoke();
-        m_NetMgr.OnClientStarted += () => OnClientStart?.Invoke();
-        m_NetMgr.OnClientStopped += (isHost) => OnClientStop?.Invoke(isHost);
-        m_NetMgr.OnClientConnectedCallback += clientId =>
-        {
-            OnClientConnected?.Invoke(clientId);
-        };
-        m_NetMgr.OnClientDisconnectCallback += clientId =>
-        {
-            OnClientDisconnected?.Invoke(clientId);
-        };
-        
-        if (m_StartHostOnAwake)
-        {
-            StartHost();
-        }
+        m_NetMgr.OnServerStarted += ForwardServerStarted;
+        m_NetMgr.OnClientStarted += ForwardClientStarted;
+        m_NetMgr.OnClientStopped += ForwardClientStopped;
+        m_NetMgr.OnClientConnectedCallback += ForwardClientConnected;
+        m_NetMgr.OnClientDisconnectCallback += ForwardClientDisconnected;
     }
 
-    private void InitUnityTransport()
+    private void ForwardServerStarted()
     {
-        if (m_UnityTransport == null)
-        {
-            var transportGo = new GameObject("UnityTransport",typeof(UnityTransport));
-            var transport = transportGo.GetComponent<UnityTransport>();
-            m_NetMgr.NetworkConfig.NetworkTransport = transport;
-        }
-        else
-        {
-            m_NetMgr.NetworkConfig.NetworkTransport = m_UnityTransport;
-        }
-        
+        BindSceneEvents();
+        OnServerStart?.Invoke();
+    }
+    private void ForwardClientStarted()
+    {
+        BindSceneEvents();
+        OnClientStart?.Invoke();
+    }
+    private void ForwardClientConnected(ulong id) => OnClientConnected?.Invoke(id);
+    private void ForwardClientDisconnected(ulong id) => OnClientDisconnected?.Invoke(id);
+    private void ForwardClientStopped(bool wasHost)
+    {
+        UnbindSceneEvents();
+        m_CompletedScenes.Clear();
+        OnClientStop?.Invoke(wasHost);
     }
 
-    private void InitSteamTransport()
+    private void BindSceneEvents()
     {
-        if (m_SteamTransport == null)
-        {
-            var transportGo = new GameObject("SteamTransport",typeof(SteamNetworkingSocketsTransport));
-            var transport = transportGo.GetComponent<SteamNetworkingSocketsTransport>();
-            m_NetMgr.NetworkConfig.NetworkTransport = transport;
-        }
-        else
-        {
-            m_NetMgr.NetworkConfig.NetworkTransport = m_SteamTransport;
-        }
-        
+        var sceneManager = m_NetMgr.SceneManager;
+        if (ReferenceEquals(sceneManager, m_BoundSceneManager)) return;
+        UnbindSceneEvents();
+        m_BoundSceneManager = sceneManager;
+        if (sceneManager == null) return;
+        sceneManager.OnLoadEventCompleted += OnLoadEventCompleted;
+        sceneManager.OnSceneEvent += OnSceneEvent;
+    }
+    private void UnbindSceneEvents()
+    {
+        if (m_BoundSceneManager == null) return;
+        m_BoundSceneManager.OnLoadEventCompleted -= OnLoadEventCompleted;
+        m_BoundSceneManager.OnSceneEvent -= OnSceneEvent;
+        m_BoundSceneManager = null;
     }
 
     public bool StartHost()
     {
-        if (m_NetMgr == null )
-        {
-            return false;
-        }
-        
-        var isOk = m_NetMgr.StartHost();
-        if (isOk)
-        {
-            m_NetMgr.SceneManager.OnLoadEventCompleted += OnLoadEventCompleted;
-            m_NetMgr.SceneManager.OnSceneEvent += OnSceneEvent;
-        }
-        return isOk;
-    }
-
-    public void Stop()
-    {
-        if (m_NetMgr == null )
-        {
-            return;
-        }
-
-        m_NetMgr.Shutdown();
+        if (m_Disposed || m_NetMgr == null || IsNetworkRunning || IsStopping) return false;
+        m_CompletedScenes.Clear();
+        return m_NetMgr.StartHost();
     }
     public bool StartClient(ulong hostSteamId = 0)
     {
-        if (m_NetMgr == null)
-        {
-            return false;
-        }
-
-        var isOk = m_NetMgr.StartClient();
-        if (isOk)
-        {
-            m_NetMgr.SceneManager.OnLoadEventCompleted += OnLoadEventCompleted;
-            m_NetMgr.SceneManager.OnSceneEvent += OnSceneEvent;
-        }
-        return isOk;
+        if (m_Disposed || m_NetMgr == null || IsNetworkRunning || IsStopping) return false;
+        m_CompletedScenes.Clear();
+        return m_NetMgr.StartClient();
     }
-
+    public void Stop()
+    {
+        UnbindSceneEvents();
+        m_CompletedScenes.Clear();
+        if (m_NetMgr != null && !IsStopping) m_NetMgr.Shutdown();
+    }
     public List<ulong> GetConnectionIdList()
     {
-        return (List<ulong>)m_NetMgr.ConnectedClientsIds;
+        return m_NetMgr == null ? new List<ulong>() : new List<ulong>(m_NetMgr.ConnectedClientsIds);
     }
-
-    public void LoadScene(string sceneName)
+    public bool HasCompletedSceneLoad(string scene) => m_CompletedScenes.Contains(scene);
+    public bool LoadScene(string sceneName)
     {
-        if (m_NetMgr == null)
-        {
-            return;
-        }
-        m_NetMgr.SceneManager.LoadScene(sceneName, LoadSceneMode.Single);
+        if (!IsServer || !IsNetworkRunning || IsStopping || m_NetMgr.SceneManager == null)
+            return false;
+        m_CompletedScenes.Remove(sceneName);
+        return m_NetMgr.SceneManager.LoadScene(sceneName, LoadSceneMode.Single) == SceneEventProgressStatus.Started;
     }
-    
     private void OnSceneEvent(SceneEvent sceneEvent)
     {
         switch (sceneEvent.SceneEventType)
         {
             case SceneEventType.Load:
+                m_CompletedScenes.Remove(sceneEvent.SceneName);
                 SceneLoadStarted?.Invoke(sceneEvent.SceneName);
                 SceneLoadProgress?.Invoke(sceneEvent.SceneName, 0.1f);
                 break;
             case SceneEventType.LoadComplete:
                 SceneLoadProgress?.Invoke(sceneEvent.SceneName, 0.7f);
                 break;
-            case SceneEventType.LoadEventCompleted:
-                SceneLoadProgress?.Invoke(sceneEvent.SceneName, 1f);
-                break;
         }
     }
-    
-    private void OnLoadEventCompleted(string sceneName, LoadSceneMode loadSceneMode, List<ulong> clientsCompleted, List<ulong> clientsTimedOut)
+    private void OnLoadEventCompleted(string scene, LoadSceneMode mode, List<ulong> completed, List<ulong> timedOut)
     {
-        LoadCompleted?.Invoke(sceneName, clientsCompleted);
+        if (timedOut != null && timedOut.Count > 0)
+        {
+            SceneLoadFailed?.Invoke(scene, $"有 {timedOut.Count} 个客户端加载超时");
+            return;
+        }
+        m_CompletedScenes.Add(scene);
+        SceneLoadProgress?.Invoke(scene, 1f);
+        LoadCompleted?.Invoke(scene, completed);
     }
-
     public override void OnDispose()
     {
-        base.OnDispose();
-        if (m_NetMgr != null && m_NetMgr.SceneManager != null)
-        {
-            m_NetMgr.SceneManager.OnLoadEventCompleted -= OnLoadEventCompleted; 
-            m_NetMgr.SceneManager.OnSceneEvent -= OnSceneEvent;
-        }
+        if (m_Disposed) return;
+        m_Disposed = true;
+        UnbindSceneEvents();
         if (m_NetMgr != null)
         {
-            m_NetMgr.Shutdown();
+            m_NetMgr.OnServerStarted -= ForwardServerStarted;
+            m_NetMgr.OnClientStarted -= ForwardClientStarted;
+            m_NetMgr.OnClientStopped -= ForwardClientStopped;
+            m_NetMgr.OnClientConnectedCallback -= ForwardClientConnected;
+            m_NetMgr.OnClientDisconnectCallback -= ForwardClientDisconnected;
+            if (!IsStopping) m_NetMgr.Shutdown();
         }
+        m_CompletedScenes.Clear();
+        base.OnDispose();
     }
 }

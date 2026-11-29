@@ -27,14 +27,16 @@ public struct CatSnapshot : INetworkSerializable
 [RequireComponent(typeof(NetworkObject))]
 public sealed class CatNetworkEntity : NetworkBehaviour
 {
-    public bool LocalOffline;
-    public bool CanReadLocalInput => (IsSpawned && IsOwner) || LocalOffline;
+    public bool CanReadLocalInput => IsSpawned && IsOwner;
     public bool RunsAuthoritativeSimulation => IsSpawned && IsServer;
     public uint CurrentNetworkTick =>
         IsSpawned ? (uint)NetworkManager.LocalTime.Tick : 0;
 
     private CatCharacter m_Character;
     private uint m_LastProcessedInputSequence;
+    private bool m_HasProcessedInput;
+    private float m_LastInputTime;
+    [SerializeField, Min(0.1f)] private float m_InputTimeout = 0.5f;
     private Vector3 m_NetworkVelocity;
     private CatCharacter.CatAnimationState m_AnimationState;
     private CatCharacter.CatAnimationState m_LastAnimationState;
@@ -49,6 +51,8 @@ public sealed class CatNetworkEntity : NetworkBehaviour
     private Vector3 m_TargetPosition;
     private Quaternion m_TargetRotation;
     private bool m_HasSnapshot;
+    private uint m_LastSnapshotTick;
+    private bool m_HasSnapshotTick;
 
     private void Awake()
     {
@@ -58,6 +62,10 @@ public sealed class CatNetworkEntity : NetworkBehaviour
     public override void OnNetworkSpawn()
     {
         base.OnNetworkSpawn();
+        m_HasProcessedInput = false;
+        m_HasSnapshot = false;
+        m_HasSnapshotTick = false;
+        m_LastInputTime = Time.unscaledTime;
         ConfigureSimulation();
 
         if (IsServer)
@@ -89,11 +97,6 @@ public sealed class CatNetworkEntity : NetworkBehaviour
             return;
         }
 
-        if (m_Character != null && m_Character.enableLocalPredict)
-        {
-            m_Character.ApplyNetworkInput(command);
-        }
-
         SubmitInputServerRpc(command);
     }
 
@@ -110,7 +113,17 @@ public sealed class CatNetworkEntity : NetworkBehaviour
             return;
         }
 
+        if (m_HasProcessedInput && !GameplayAuthority.IsNewerSequence(command.Sequence, m_LastProcessedInputSequence)) return;
+        var session = GameRoot.Instance?.GameFlow?.InGameSystem?.Session;
+        if (session == null || !GameplayAuthority.CanMove(session.Phase, session.GetStatus(OwnerClientId), m_Character.IsRestrained) ||
+            !GameplayAuthority.TrySanitizeInput(ref command))
+        {
+            m_Character.ApplyNetworkInput(InputCmd.Empty);
+            return;
+        }
         m_LastProcessedInputSequence = command.Sequence;
+        m_HasProcessedInput = true;
+        m_LastInputTime = Time.unscaledTime;
         m_Character.ApplyNetworkInput(command);
     }
 
@@ -136,11 +149,7 @@ public sealed class CatNetworkEntity : NetworkBehaviour
     private void Update()
     {
         UpdateNetworkTransform();
-        if (!m_HasSnapshot ||
-            (IsOwner &&
-             m_Character != null &&
-             m_Character.enableLocalPredict) ||
-            m_Character?.animancer == null)
+        if (!IsSpawned || IsServer || !m_HasSnapshot || m_Character?.animancer == null)
         {
             return;
         }
@@ -200,8 +209,7 @@ public sealed class CatNetworkEntity : NetworkBehaviour
             return;
         }
 
-        // 房主模拟所有角色，普通客户端只预测自己拥有的角色。
-        m_Character.motor.enabled = IsServer || (IsOwner && m_Character.enableLocalPredict);
+        m_Character.motor.enabled = IsServer;
     }
 
     private void SendAuthoritativeSnapshot()
@@ -211,6 +219,10 @@ public sealed class CatNetworkEntity : NetworkBehaviour
             return;
         }
 
+        var session = GameRoot.Instance?.GameFlow?.InGameSystem?.Session;
+        if (Time.unscaledTime - m_LastInputTime > m_InputTimeout || session == null ||
+            !GameplayAuthority.CanMove(session.Phase, session.GetStatus(OwnerClientId), m_Character.IsRestrained))
+            m_Character.ApplyNetworkInput(InputCmd.Empty);
         var snapshot = new CatSnapshot
         {
             ServerTick = (uint)NetworkManager.ServerTime.Tick,
@@ -233,6 +245,9 @@ public sealed class CatNetworkEntity : NetworkBehaviour
             return;
         }
 
+        if (m_HasSnapshotTick && !GameplayAuthority.IsNewerSequence(snapshot.ServerTick, m_LastSnapshotTick)) return;
+        m_LastSnapshotTick = snapshot.ServerTick;
+        m_HasSnapshotTick = true;
         ApplySnapshot(
             snapshot.Position,
             snapshot.Rotation,

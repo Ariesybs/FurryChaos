@@ -15,33 +15,36 @@ public class InteractionDetector : MonoBehaviour
     public IInteractable Current { get; private set; }
     private ulong m_LocalPlayerNetId;
 
-    private void Awake()
-    {
-#if LOCAL_DEBUG
-        m_LocalPlayerNetId = 0;
-#else
-        m_LocalPlayerNetId = GameRoot.Instance.GameNet.CurNetId;
-#endif
-    }
-
+    private CatCharacter m_Character;
+    private InputSystem m_Input;
+    private bool CanProcessLocalInput => m_Character != null && m_Character.IsSpawned && m_Character.IsOwner;
+    private void Awake() => m_Character = GetComponentInParent<CatCharacter>();
     private void OnEnable()
     {
-        GameRoot.Instance.GameInput.ActionDown += OnActionDown;
+        m_Input = GameRoot.Instance?.GameInput;
+        if (m_Input != null) m_Input.ActionDown += OnActionDown;
     }
-
     private void OnDisable()
     {
-        GameRoot.Instance.GameInput.ActionDown -= OnActionDown;
+        if (m_Input != null) m_Input.ActionDown -= OnActionDown;
+        m_Input = null;
+        if (Current != null)
+        {
+            if (Current is UnityEngine.Object target && target != null) Current.SetHighLight(false);
+            Current = null;
+            TipsMgr.HideTip(2);
+        }
     }
 
     private void OnActionDown(GameAction action)
     {
-        if (action != GameAction.Interact || Current == null ||
-            !GameRoot.Instance.GameInput.GameplayEnabled)
+        if (!CanProcessLocalInput || action != GameAction.Interact || Current == null ||
+            m_Input == null || !m_Input.GameplayEnabled)
         {
             return;
         }
 
+        m_LocalPlayerNetId = m_Character.OwnerClientId;
         Interact(Current);
     }
     
@@ -56,6 +59,8 @@ public class InteractionDetector : MonoBehaviour
 
     private void FixedUpdate()
     {
+        if (!CanProcessLocalInput) return;
+        m_LocalPlayerNetId = m_Character.OwnerClientId;
         IInteractable now = null;
         var hitCount = Physics.OverlapSphereNonAlloc(transform.position, m_Radius, m_Hits, m_DetectorLayer);
         var bestDistance = float.PositiveInfinity;

@@ -148,8 +148,10 @@ public sealed class SceneLoader : LogicSystem
             SceneManager.SetActiveScene(scene);
         }
 
+        var completedCallback = OnCompleteLoad;
+        OnCompleteLoad = null;
         LoadCompleted?.Invoke(sceneName, scene);
-        this.OnCompleteLoad?.Invoke();
+        completedCallback?.Invoke();
     }
 
     private void SetProgress(float value)
@@ -190,6 +192,7 @@ public sealed class SceneLoader : LogicSystem
     private void ResetOperation()
     {
         m_Operation = null;
+        OnCompleteLoad = null;
         State = LoadState.Idle;
         Progress = 0f;
     }

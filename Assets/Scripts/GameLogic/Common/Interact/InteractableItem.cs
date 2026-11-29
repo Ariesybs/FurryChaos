@@ -32,9 +32,7 @@ public class InteractableItem : Item, IInteractable
 
     public bool CanInteract(ulong netEntityId)
     {
-#if LOCAL_DEBUG
-        return true;
-#endif
+
         return true;
     }
 

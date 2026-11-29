@@ -63,6 +63,7 @@ GameObject:
   - component: {fileID: 4959036929070755972}
   - component: {fileID: 6092434206292424426}
   - component: {fileID: 9203025422065284094}
+  - component: {fileID: 8699838656112307203}
   m_Layer: 8
   m_Name: Cat
   m_TagString: Untagged
@@ -189,14 +190,12 @@ MonoBehaviour:
   - {fileID: 6092434206292424426}
   animancer: {fileID: 5829520018134225915}
   moveConfig: {fileID: 11400000, guid: 29869d15596a2194b9eb4be446b2d213, type: 2}
-  LandingScanner: {fileID: 0}
+  LandingScanner: {fileID: 9203025422065284094}
   camFollowPoint: {fileID: 3448660960967702447}
   followCam: {fileID: 3261350815020501097, guid: 56793c8dbdce87b4689ebbcea5718da7,
     type: 3}
   catCam: {fileID: 0}
   motor: {fileID: 6456134436247416974}
-  enableLocalPredict: 0
-  localMove: 1
 --- !u!114 &4213957499542924934
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -209,7 +208,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 968a81ea1a5043c2974c5e89c2beb618, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  LocalOffline: 1
+  m_InputTimeout: 0.5
   m_PositionSharpness: 12
   m_RotationSharpness: 15
   m_TeleportDistance: 3
@@ -241,6 +240,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 04b9854f879f4961a3605403dcda927a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  m_ServerPickupDistance: 2
   MaxWeight: 3000
   SlotMaxCount: 64
 --- !u!114 &9203025422065284094
@@ -259,6 +259,18 @@ MonoBehaviour:
   m_TipInterval: 0.15
   m_MinHeight: 0.1
   m_DirectionDot: 0.3
+--- !u!114 &8699838656112307203
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7954109546263882847}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a58d05e3f32ba6247a21eb7b915b04cc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &9049318572765844060
 GameObject:
   m_ObjectHideFlags: 0

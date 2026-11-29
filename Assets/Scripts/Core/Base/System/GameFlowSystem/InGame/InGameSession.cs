@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -21,6 +23,7 @@ public class InGameSession : NetworkBehaviour
     private readonly NetworkVariable<int> m_CargoValue = new();
     private readonly NetworkVariable<int> m_ContractReward = new();
     private readonly NetworkVariable<int> m_RansomTotal = new();
+    private readonly NetworkVariable<FixedString64Bytes> m_MatchId = new();
 
     public MatchConfig Config => m_Config;
     public NetworkList<InGamePlayerData> Players => m_Players;
@@ -31,17 +34,21 @@ public class InGameSession : NetworkBehaviour
     public int CargoValue => m_CargoValue.Value;
     public int ContractReward => m_ContractReward.Value;
     public int RansomTotal => m_RansomTotal.Value;
+    /// <summary>本局唯一 Id，结算入账幂等用，开局时由服务端生成并复制。</summary>
+    public string MatchId => m_MatchId.Value.ToString();
     public double ServerTimeNow => NetworkManager.ServerTime.Time;
 
     public override void OnNetworkSpawn()
     {
         DontDestroyOnLoad(gameObject);
-        GameRoot.Instance.GameFlow.InGameSystem.RegisterSession(this);
+        base.OnNetworkSpawn();
+        GameRoot.Instance?.GameFlow?.InGameSystem?.RegisterSession(this);
     }
 
     public override void OnNetworkDespawn()
     {
-        GameRoot.Instance.GameFlow.InGameSystem.UnregisterSession(this);
+        GameRoot.Instance?.GameFlow?.InGameSystem?.UnregisterSession(this);
+        base.OnNetworkDespawn();
     }
 
     // ======================== 查询 ========================
@@ -133,10 +140,14 @@ public class InGameSession : NetworkBehaviour
     /// <summary>只允许从 Waiting 进入，重复调用无效。</summary>
     public void ServerBeginMatch()
     {
-        if (IsServer && m_Phase.Value == MatchPhase.Waiting)
+        if (!IsServer || m_Phase.Value != MatchPhase.Waiting)
         {
-            m_Phase.Value = MatchPhase.Playing;
+            return;
         }
+
+        // 生成对局 Id 并复制，各端结算入账时用它做幂等键
+        m_MatchId.Value = new FixedString64Bytes(Guid.NewGuid().ToString("N"));
+        m_Phase.Value = MatchPhase.Playing;
     }
 
     public void ServerSetStatus(ulong clientId, PlayerMatchStatus status)

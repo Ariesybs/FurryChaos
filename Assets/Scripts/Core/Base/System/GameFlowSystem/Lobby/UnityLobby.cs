@@ -59,12 +59,14 @@ public class UnityLobby : LobbySystem
 
     public override void StartGame()
     {
-        if (!GameNet.IsServer && GameNet.IsNetworkRunning)
-        {
-            // 只有房主才能开始游戏
+        if (!GameNet.IsNetworkRunning || !GameNet.IsServer || GameNet.IsStopping ||
+            !FlowSys.IsState<LobbyState>() || LobbySession == null || !LobbySession.IsSpawned ||
+            GameRoot.Instance.GameData?.IsReady != true)
             return;
-        }
-
+        var players = LobbySession.GetLobbyPlayers();
+        if (players.Count == 0) return;
+        foreach (var player in players)
+            if (!player.IsLobbyOwner && !player.IsReady) return;
         LobbySession.StartGameClientRpc();
     }
 
