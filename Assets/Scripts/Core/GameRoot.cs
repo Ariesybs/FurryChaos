@@ -170,4 +170,21 @@ public class GameRoot : MonoBehaviour
         m_SystemOrder.Clear();
         m_GameSystems.Clear();
     }
+
+    /// <summary>
+    /// 返回主菜单
+    /// </summary>
+    public void ReturnMain()
+    {
+        
+    }
+
+    /// <summary>
+    /// 退出游戏
+    /// </summary>
+    /// <param name="exitCode"></param>
+    public void QuitGame(int exitCode = 0)
+    {
+        Application.Quit(exitCode);
+    }
 }

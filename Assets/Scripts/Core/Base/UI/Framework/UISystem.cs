@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -13,6 +14,7 @@ public class UISystem : LogicSystem
 
     private readonly List<StackItem> m_Stack = new();
     private GameUIRoot m_Root;
+    private bool m_OpeningBlur;
 
     public UIRegister UIRegister { get; } = new();
     public int StackCount => m_Stack.Count;
@@ -56,68 +58,159 @@ public class UISystem : LogicSystem
         return Open(prefab, args) as T;
     }
 
-    public UIPanel Open(UIPanel prefab, object args = null)
+    public async UniTask<T> OpenAsync<T>(object args = null, bool blur = false) where T : UIPanel
     {
+        if (!blur)
+        {
+            return Open<T>(args);
+        }
+
         if (m_Root == null)
         {
             Log.Error("UISystem 尚未绑定 GameUIRoot");
             return null;
         }
 
+        var prefab = UIRegister.GetPrefab<T>();
         if (prefab == null)
         {
-            Log.Error("打开界面失败：预制体为空");
+            Log.Error($"UIRegister 中未注册 {typeof(T).Name}");
             return null;
         }
 
-        var type = prefab.GetType();
-        if (Top != null && type.IsInstanceOfType(Top))
+        if (Get(prefab.GetType()) != null)
         {
-            Top.HandleOpen(args ?? UIEmptyArgs.Default);
-            return Top;
+            return Open(prefab, args) as T;
         }
 
-        var existing = Get(type);
-        if (existing != null)
+        if (m_OpeningBlur)
         {
-            Log.Warning($"界面 {type.Name} 已在栈中，忽略重复打开");
-            return existing;
+            throw new InvalidOperationException("正在打开模糊 UI，请勿重复调用。");
         }
 
-        // UIRegister.Register(prefab);
+        var root = m_Root;
+        RenderTexture backgroundRT = null;
+        m_OpeningBlur = true;
 
-        if (m_Stack.Count > 0)
+        try
         {
-            if (prefab.DisplayMode == UIDisplayMode.FullScreen)
+            backgroundRT = await UIBlurCapture.CaptureAsync(root, root.UIBlurMaterial);
+
+            if (m_Root != root || root == null)
             {
-                for (int i = 0; i < m_Stack.Count; i++)
-                {
-                    m_Stack[i].Panel.HandlePause(true);
-                }
+                return null;
             }
-            else
-            {
-                Top.HandlePause(false);
-            }
+
+            var textureForPanel = backgroundRT;
+            backgroundRT = null;
+            return Open(prefab, args, textureForPanel) as T;
         }
-
-        var parent = prefab.DisplayMode == UIDisplayMode.FullScreen
-            ? m_Root.FullScreenRoot
-            : m_Root.PopupRoot;
-
-        var panel = Object.Instantiate(prefab, parent, false);
-        panel.transform.SetAsLastSibling();
-        m_Stack.Add(new StackItem
+        finally
         {
-            Panel = panel,
-            Args = args
-        });
-        RefreshMask();
-        panel.HandleOpen(args ?? UIEmptyArgs.Default);
-        return panel;
+            UIBlurCapture.Release(backgroundRT);
+            m_OpeningBlur = false;
+        }
     }
 
-    public void Close()
+    public UIPanel Open(UIPanel prefab, object args = null, RenderTexture backgroundRT = null)
+    {
+        UIPanel panel = null;
+        bool pausedPrevious = false;
+
+        try
+        {
+            if (m_Root == null)
+            {
+                Log.Error("UISystem 尚未绑定 GameUIRoot");
+                return null;
+            }
+
+            if (prefab == null)
+            {
+                Log.Error("打开界面失败：预制体为空");
+                return null;
+            }
+
+            var type = prefab.GetType();
+            if (Top != null && type.IsInstanceOfType(Top))
+            {
+                Top.HandleOpen(args);
+                return Top;
+            }
+
+            var existing = Get(type);
+            if (existing != null)
+            {
+                Log.Warning($"界面 {type.Name} 已在栈中，忽略重复打开");
+                return existing;
+            }
+
+            // UIRegister.Register(prefab);
+
+            if (m_Stack.Count > 0)
+            {
+                pausedPrevious = true;
+                if (prefab.DisplayMode == UIDisplayMode.FullScreen)
+                {
+                    for (int i = 0; i < m_Stack.Count; i++)
+                    {
+                        m_Stack[i].Panel.HandlePause(true);
+                    }
+                }
+                else
+                {
+                    Top.HandlePause(false);
+                }
+            }
+
+            var parent = prefab.DisplayMode == UIDisplayMode.FullScreen
+                ? m_Root.FullScreenRoot
+                : m_Root.PopupRoot;
+
+            panel = Object.Instantiate(prefab, parent, false);
+            panel.transform.SetAsLastSibling();
+            m_Stack.Add(new StackItem
+            {
+                Panel = panel,
+                Args = args
+            });
+            RefreshMask();
+
+            var textureForPanel = backgroundRT;
+            backgroundRT = null;
+            panel.HandleOpen(args ?? UIEmptyArgs.Default, textureForPanel);
+            return panel;
+        }
+        catch
+        {
+            if (panel != null)
+            {
+                m_Stack.RemoveAll(item => item.Panel == panel);
+                var background = panel.GetComponent<UIBackgroundBlur>();
+                if (background != null)
+                {
+                    background.Clear();
+                }
+
+                panel.gameObject.SetActive(false);
+                Object.Destroy(panel.gameObject);
+            }
+
+            RefreshMask();
+            if (pausedPrevious && Top != null)
+            {
+                Top.HandleResume();
+            }
+
+            throw;
+        }
+        finally
+        {
+            UIBlurCapture.Release(backgroundRT);
+        }
+    }
+
+    public void CloseTop()
     {
         CloseInternal(Top);
     }
@@ -131,7 +224,7 @@ public class UISystem : LogicSystem
     {
         if (Top is T)
         {
-            Close();
+            CloseTop();
         }
     }
 
@@ -144,7 +237,7 @@ public class UISystem : LogicSystem
 
         while (m_Stack.Count > 0 && Top is not T)
         {
-            Close();
+            CloseTop();
         }
     }
 
@@ -152,7 +245,7 @@ public class UISystem : LogicSystem
     {
         while (m_Stack.Count > 0)
         {
-            Close();
+            CloseTop();
         }
     }
 
@@ -205,7 +298,7 @@ public class UISystem : LogicSystem
 
         if (Top != null && Top.AllowEscapeClose && input.GetDown(GameAction.Pause))
         {
-            Close();
+            CloseTop();
         }
     }
 
@@ -262,7 +355,7 @@ public class UISystem : LogicSystem
     {
         if (Top != null && Top.CloseOnClickMask)
         {
-            Close();
+            CloseTop();
         }
     }
 }

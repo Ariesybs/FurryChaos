@@ -20,8 +20,13 @@ public class GameUIRoot : MonoBehaviour
     [Header("UI Register")]
     [SerializeField] private List<UIPanel> m_RegisterPrefabs = new();
 
+    [Header("UI 背景模糊")]
+    [SerializeField] private Material m_UIBlurMaterial;
+
     public RectTransform FullScreenRoot => m_FullScreenRoot;
     public RectTransform PopupRoot => m_PopupRoot;
+    public Material UIBlurMaterial => m_UIBlurMaterial;
+    public Transform MaskTransform => m_Mask != null ? m_Mask.transform : null;
 
     private void Awake()
     {

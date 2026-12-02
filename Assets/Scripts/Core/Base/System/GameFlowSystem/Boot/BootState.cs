@@ -16,7 +16,9 @@ public class BootState : GameFlowState
     private async UniTask StartAsync(CancellationToken exitToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(exitToken);
-        timeout.CancelAfterSlim(TimeSpan.FromSeconds(30), DelayType.UnscaledDeltaTime);
+        using var timeoutTimer = timeout.CancelAfterSlim(
+            TimeSpan.FromSeconds(30),
+            DelayType.UnscaledDeltaTime);
         try
         {
             await GameRoot.Instance.GameData.WaitReadyAsync(timeout.Token);

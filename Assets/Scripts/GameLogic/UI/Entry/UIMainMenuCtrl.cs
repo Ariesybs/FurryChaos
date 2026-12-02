@@ -45,9 +45,9 @@ public class UIMainMenuCtrl : UIPanel
         GameRoot.Instance.GameFlow.LobbySystem.CreateRoom(4);
     }
 
-    private void OnJoinRoomClick()
+    private async void OnJoinRoomClick()
     {
-        m_JoinCtrl = UIMgr.Open<UIJoinDialogCtrl>();
+        m_JoinCtrl = await UIMgr.OpenAsync<UIJoinDialogCtrl>(blur:true);
     }
 
     private void OnCollectionClick()
@@ -62,7 +62,7 @@ public class UIMainMenuCtrl : UIPanel
 
     private void OnQuitGameClick()
     {
-        Application.Quit();
+        GameRoot.Instance.QuitGame();
     }
 
 }

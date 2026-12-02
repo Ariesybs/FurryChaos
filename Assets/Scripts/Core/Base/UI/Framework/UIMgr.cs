@@ -1,3 +1,5 @@
+using Cysharp.Threading.Tasks;
+
 public static class UIMgr
 {
     private static UISystem Sys => GameRoot.Instance?.GameUI;
@@ -12,19 +14,20 @@ public static class UIMgr
         return Sys?.Open<T>(args);
     }
 
-    public static UIPanel Open(UIPanel prefab, IUIArgs args = null)
+    public static async UniTask<T> OpenAsync<T>(object args = null, bool blur = false) where T : UIPanel
     {
-        return Sys?.Open(prefab, args);
+        var sys = Sys;
+        if (sys == null)
+        {
+            return null;
+        }
+
+        return await sys.OpenAsync<T>(args, blur);
     }
 
-    public static T Open<T, TArgs>(TArgs args) where T : UIPanel<TArgs> where TArgs : IUIArgs
+    public static void CloseTop()
     {
-        return Sys?.Open<T>(args);
-    }
-
-    public static void Close()
-    {
-        Sys?.Close();
+        Sys?.CloseTop();
     }
 
     public static void Close(UIPanel panel)

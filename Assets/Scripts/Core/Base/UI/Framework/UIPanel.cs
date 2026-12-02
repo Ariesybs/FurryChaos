@@ -21,8 +21,28 @@ public abstract class UIPanel : MonoBehaviour
 
     private CanvasGroup m_CanvasGroup;
 
-    internal void HandleOpen(object args)
+    internal void HandleOpen(object args, RenderTexture backgroundRT = null)
     {
+        if (backgroundRT != null)
+        {
+            try
+            {
+                var blur = GetComponent<UIBackgroundBlur>();
+                if (blur == null)
+                {
+                    blur = gameObject.AddComponent<UIBackgroundBlur>();
+                }
+
+                var root = GameUIRoot.Instance;
+                blur.SetTexture(backgroundRT, root != null ? root.MaskTransform : null);
+                backgroundRT = null;
+            }
+            finally
+            {
+                UIBlurCapture.Release(backgroundRT);
+            }
+        }
+
         gameObject.SetActive(true);
         IsPaused = false;
         OnOpen(args);
@@ -47,6 +67,12 @@ public abstract class UIPanel : MonoBehaviour
 
     internal void HandleClose()
     {
+        var blur = GetComponent<UIBackgroundBlur>();
+        if (blur != null)
+        {
+            blur.Clear();
+        }
+
         OnClose();
     }
 
@@ -56,6 +82,10 @@ public abstract class UIPanel : MonoBehaviour
         if (m_EnableShowCursor)
         {
             GameCursor.Unlock();
+        }
+        else
+        {
+            GameCursor.Lock();
         }
     }
 
@@ -69,11 +99,19 @@ public abstract class UIPanel : MonoBehaviour
 
     protected virtual void OnResume()
     {
+        if (m_EnableShowCursor)
+        {
+            GameCursor.Unlock();
+        }
+        else
+        {
+            GameCursor.Lock();
+        }
     }
 
     protected virtual void OnClose()
     {
-        GameCursor.Lock();
+        
     }
 
     protected void CloseSelf()

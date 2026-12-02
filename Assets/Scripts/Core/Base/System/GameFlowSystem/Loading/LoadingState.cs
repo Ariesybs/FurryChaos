@@ -22,7 +22,9 @@ public class LoadingState : GameFlowState
     private async UniTask RunAsync(CancellationToken exitToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(exitToken);
-        timeout.CancelAfterSlim(TimeSpan.FromSeconds(90), DelayType.UnscaledDeltaTime);
+        using var timeoutTimer = timeout.CancelAfterSlim(
+            TimeSpan.FromSeconds(90),
+            DelayType.UnscaledDeltaTime);
         try
         {
             var bus = new LoadingBus();

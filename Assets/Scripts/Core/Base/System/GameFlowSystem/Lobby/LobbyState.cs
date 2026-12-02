@@ -19,7 +19,9 @@ public sealed class LobbyState : GameFlowState
     private async UniTask LoadAsync(CancellationToken exitToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(exitToken);
-        timeout.CancelAfterSlim(TimeSpan.FromSeconds(30), DelayType.UnscaledDeltaTime);
+        using var timeoutTimer = timeout.CancelAfterSlim(
+            TimeSpan.FromSeconds(30),
+            DelayType.UnscaledDeltaTime);
         try
         {
             var root = GameRoot.Instance;

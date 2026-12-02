@@ -47,7 +47,7 @@ public class AIHearingSensor :MonoBehaviour, IAIHearing
 
     private void OnDestroy()
     {
-        GameRoot.Instance.GamePlay.NoiseSystem.UnregisterHearing(this);
+        GameRoot.Instance.GamePlay?.NoiseSystem?.UnregisterHearing(this);
     }
 
     private void OnDrawGizmos()
